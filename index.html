@@ -1,0 +1,1264 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<title>Галактика сфер</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=Unbounded:wght@400;500&display=swap">
+<style>
+/* Layout: полноэкранная чёрная сцена. Снизу WebGL-галактика, поверх неё 2D-холст телепортации,
+   по центру стартовая кнопка, сверху стеклянное окно сферы. Один сознательно тёмный вид. */
+:root {
+  --void: #01020a;
+  --ink: #e9efff;
+  --muted: #8c9bc4;
+  --blue: #3d8bff;
+  --blue-soft: #7db4ff;
+  --glass: rgba(7, 13, 32, 0.8);
+  --line: rgba(96, 156, 255, 0.34);
+  --font-display: "Unbounded", "Trebuchet MS", system-ui, sans-serif;
+  --font-body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+  position: relative;
+}
+#gl {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  display: block; opacity: 0; touch-action: none; cursor: grab;
+  background: var(--void);
+}
+#gl.grabbing { cursor: grabbing; }
+#gl.hot { cursor: pointer; }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; background: var(--void); }
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+
+#start {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+}
+#go {
+  width: 88px; height: 88px; border-radius: 50%; border: 0; padding: 0;
+  background: #fff; cursor: pointer;
+  box-shadow: 0 0 0 10px rgba(255,255,255,0.07), 0 0 38px 6px rgba(255,255,255,0.55), 0 0 120px 30px rgba(130,170,255,0.25);
+  animation: pulse 2.8s ease-in-out infinite;
+}
+#go:focus-visible { outline: 2px solid var(--blue-soft); outline-offset: 10px; }
+@keyframes pulse {
+  50% { transform: scale(1.07); box-shadow: 0 0 0 16px rgba(255,255,255,0.05), 0 0 56px 12px rgba(255,255,255,0.7), 0 0 150px 40px rgba(130,170,255,0.3); }
+}
+.caption {
+  margin: 0; max-width: 28ch; text-align: center;
+  font-family: var(--font-display); font-weight: 400; font-size: 11px;
+  letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted);
+}
+
+.caption:empty { display: none; }
+
+#snd {
+  position: fixed; z-index: 6;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  right: calc(max(16px, env(safe-area-inset-right, 0px)));
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--glass); border: 1px solid var(--line); color: var(--blue-soft);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
+}
+#snd:hover { background: rgba(61,139,255,0.2); border-color: var(--blue); }
+#snd:focus-visible { outline: 2px solid var(--blue-soft); outline-offset: 2px; }
+#snd .x { display: none; }
+#snd[aria-pressed="true"] .x { display: block; }
+#snd[aria-pressed="true"] .w { display: none; }
+
+#tip {
+  position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--line);
+  font-family: var(--font-display); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--blue-soft); opacity: 0; transition: opacity 0.15s ease; white-space: nowrap;
+}
+#tip.show { opacity: 1; }
+
+#title {
+  position: fixed; z-index: 4; left: 0; right: 0; margin: 0 auto; max-width: 720px;
+  top: calc(env(safe-area-inset-top, 0px) + 18px); padding: 0 64px;
+  font-family: var(--font-display); font-weight: 500; font-size: clamp(13px, 2.6vw, 24px);
+  line-height: 1.5; text-align: center; text-transform: uppercase; letter-spacing: 0.06em;
+  color: #fff; text-shadow: 0 0 18px rgba(61,139,255,0.9), 0 2px 6px #000;
+  pointer-events: none; opacity: 0; transition: opacity 1.2s ease 0.4s;
+}
+#title.show { opacity: 1; }
+#labels { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 1s ease 1.4s; }
+#labels.show { opacity: 1; }
+.label {
+  position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
+  padding: 5px 10px; border-radius: 12px; white-space: nowrap; text-align: center;
+  background: var(--glass); border: 1px solid var(--line); color: var(--ink); font-family: var(--font-body);
+}
+.label b { display: block; font-size: 12px; font-weight: 600; }
+.label span { display: block; font-size: 10px; color: var(--blue-soft); }
+.label:hover, .label.hot, .label:focus-visible { border-color: var(--blue-soft); background: rgba(30,70,160,0.9); outline: none; }
+@media (max-width: 600px) { .label { padding: 3px 7px; } .label b { font-size: 10px; } .label span { font-size: 9px; } }
+
+#scrim {
+  position: fixed; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(1, 3, 14, 0.5);
+  opacity: 0; transition: opacity 0.22s ease;
+}
+#scrim.open { opacity: 1; }
+#win {
+  width: min(100%, 440px); min-width: 0;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 0 0 1px rgba(61,139,255,0.08), 0 0 60px rgba(61,139,255,0.28), 0 30px 80px rgba(0,0,0,0.6);
+  transform: translateY(14px) scale(0.97);
+  transition: transform 0.26s cubic-bezier(.2,.8,.2,1);
+  outline: none; overflow: hidden;
+}
+#scrim.open #win { transform: none; }
+#win header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 16px 16px 20px; border-bottom: 1px solid var(--line);
+}
+#win .orb-dot {
+  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #cfe4ff, #3d8bff 55%, #0f2f8f);
+  box-shadow: 0 0 14px 2px rgba(61,139,255,0.7);
+}
+#win h2 {
+  flex: 1; min-width: 0; margin: 0;
+  font-family: var(--font-display); font-weight: 500; font-size: 14px;
+  letter-spacing: 0.1em; text-transform: uppercase;
+}
+#win-close {
+  flex: none; width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font-size: 20px; line-height: 1; cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+#win-close:hover { background: rgba(61,139,255,0.18); border-color: var(--blue); }
+#win-close:focus-visible { outline: 2px solid var(--blue-soft); outline-offset: 2px; }
+#win .body {
+  min-height: 190px; max-height: 55vh; overflow-y: auto; padding: 22px 20px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  text-align: center;
+}
+#slide-title { margin: 0; font-size: 17px; font-weight: 600; }
+#slide-list { margin: 8px 0 0; padding: 0 0 0 18px; text-align: left; line-height: 1.55; color: var(--ink); }
+#slide-list li { margin-bottom: 8px; }
+#slide-list li.para { list-style: none; margin-left: -18px; }
+#nav {
+  position: fixed; z-index: 4; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); white-space: nowrap;
+  padding: 13px 30px; border-radius: 999px; cursor: pointer;
+  font-family: var(--font-display); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #fff; background: var(--glass); border: 1px solid var(--blue); box-shadow: 0 0 24px var(--line);
+}
+#nav:focus-visible { outline: 2px solid var(--blue-soft); outline-offset: 3px; }
+#veil { position: fixed; inset: 0; z-index: 10; pointer-events: none; opacity: 0; transition: opacity 0.35s ease; background: radial-gradient(circle, #ff3b4f, #16010a 70%); }
+#veil.blue { background: radial-gradient(circle, #3d8bff, #01020a 70%); }
+#veil.on { opacity: 1; }
+body.red { --blue: #ff4054; --blue-soft: #ff9aa2; --line: rgba(255, 80, 100, 0.4); }
+body.red #win .orb-dot { background: radial-gradient(circle at 35% 30%, #ffd6da, #ff4054 55%, #8f0f22); box-shadow: 0 0 14px 2px rgba(255,64,84,0.7); }
+body.red .label:hover, body.red .label.hot, body.red .label:focus-visible { background: rgba(150,20,40,0.9); }
+body.red #title { text-shadow: 0 0 18px rgba(255,64,84,0.9), 0 2px 6px #000; }
+#win footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+#win footer button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+#win footer button:hover, #win footer button:focus-visible { background: rgba(61,139,255,0.18); border-color: var(--blue); }
+#count { color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  #go { animation: none; }
+  #scrim, #win, #tip, #snd, #title, #labels, #veil { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+<div id="start">
+  <button id="go" type="button" aria-label="Войти в галактику"></button>
+  <p class="caption" id="caption"></p>
+</div>
+<h1 id="title" aria-live="polite">Казахстан — страна великих спортивных достижений</h1>
+<div id="labels" hidden></div>
+<button id="nav" type="button" hidden>Далее &rarr;</button>
+<div id="veil"></div>
+<div id="flash"></div>
+<button id="snd" type="button" hidden aria-label="Выключить звук" aria-pressed="false">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/>
+    <path class="w" d="M15.5 9a4.2 4.2 0 0 1 0 6"/>
+    <path class="w" d="M18 6.5a8 8 0 0 1 0 11"/>
+    <path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/>
+  </svg>
+</button>
+<div id="tip" role="presentation"></div>
+<div id="scrim" hidden>
+  <section id="win" role="dialog" aria-modal="true" aria-labelledby="win-title" tabindex="-1">
+    <header>
+      <span class="orb-dot" aria-hidden="true"></span>
+      <h2 id="win-title">Сфера 1</h2>
+      <button id="win-close" type="button" aria-label="Закрыть окно">&times;</button>
+    </header>
+    <div class="body">
+      <p id="slide-title"></p>
+      <ul id="slide-list"></ul>
+    </div>
+    <footer>
+      <button id="prev" type="button">&larr; Назад</button>
+      <span id="count"></span>
+      <button id="next" type="button">Далее &rarr;</button>
+    </footer>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- тексты сфер: меняйте здесь. name и hint — подпись над сферой ---------- */
+  var SLIDES = [
+    {
+      "name": "Титульный",
+      "hint": "о чём презентация",
+      "title": "Казахстан — страна великих спортивных достижений",
+      "items": [
+        "Дзюдо, MMA и бокс — виды спорта, в которых казахстанские спортсмены прославляют свою страну на мировой арене."
+      ]
+    },
+    {
+      "name": "Гордость страны",
+      "hint": "спортивные победы",
+      "title": "Спортивная гордость Казахстана",
+      "items": [
+        "Казахстан имеет большие достижения в мировом спорте. Наши спортсмены успешно выступают на Олимпийских играх, чемпионатах мира и международных турнирах. Их победы являются результатом упорного труда, дисциплины, силы характера и целеустремлённости."
+      ]
+    },
+    {
+      "name": "Дзюдо",
+      "hint": "главные достижения",
+      "title": "Главные достижения в дзюдо",
+      "items": [
+        "Казахстанские дзюдоисты добились больших успехов на международной арене.",
+        "* 2008 год — Асхат Житкеев завоевал серебро Олимпийских игр в Пекине.",
+        "* 2009 год — Максим Раков стал чемпионом мира.",
+        "* 2016 год — Елдос Сметов получил серебро Олимпиады в Рио-де-Жанейро.",
+        "Эти достижения укрепили авторитет Казахстана в мировом дзюдо."
+      ]
+    },
+    {
+      "name": "Олимпиада-2024",
+      "hint": "золото Парижа",
+      "title": "Историческая победа на Олимпиаде — 2024",
+      "items": [
+        "Олимпийские игры в Париже стали историческими для казахстанского дзюдо.",
+        "* Елдос Сметов завоевал золотую медаль и стал первым олимпийским чемпионом Казахстана по дзюдо.",
+        "* Гусман Кыргызбаев получил бронзовую медаль Олимпийских игр.",
+        "Эти победы стали большой гордостью для всего Казахстана."
+      ]
+    },
+    {
+      "name": "Новые победы",
+      "hint": "Шерзод Давлатов",
+      "title": "Новые достижения казахстанского дзюдо",
+      "items": [
+        "Казахстанское дзюдо продолжает развиваться, а молодые спортсмены показывают высокие результаты.",
+        "Особенно можно отметить Шерзода Давлатова, который в 2026 году завоевал серебряную медаль чемпионата мира и золотую медаль престижного турнира World Judo Masters в Душанбе.",
+        "Его успехи показывают, что у казахстанского дзюдо большое будущее."
+      ]
+    },
+    {
+      "name": "MMA",
+      "hint": "Шавкат Рахмонов",
+      "title": "Шавкат Рахмонов — гордость MMA",
+      "items": [
+        "Шавкат Рахмонов — известный казахстанский боец смешанных единоборств, выступающий в UFC. Его прозвище — «Nomad», что означает «Кочевник».",
+        "Он имеет впечатляющий профессиональный рекорд — 19 побед без поражений. Шавкат стал чемпионом M-1 Global, а в 2024 году одержал победу над Иэном Гэрри.",
+        "Он прославляет Казахстан на мировой арене и является примером силы, дисциплины и трудолюбия."
+      ]
+    },
+    {
+      "name": "Школа бокса",
+      "hint": "Головкин и Сапиев",
+      "title": "Казахстанская школа бокса",
+      "items": [
+        "Казахстан имеет большие достижения в боксе. Наши спортсмены известны во всём мире благодаря своим победам на международных соревнованиях.",
+        "Среди известных казахстанских боксёров можно выделить:",
+        "* Геннадия Головкина;",
+        "* Серика Сапиева.",
+        "Они внесли большой вклад в развитие казахстанского бокса и прославили нашу страну."
+      ]
+    },
+    {
+      "name": "Боксёры",
+      "hint": "медали и титулы",
+      "title": "Победы казахстанских боксёров",
+      "items": [
+        "Казахстанские боксёры регулярно завоёвывают олимпийские медали и титулы чемпионов мира.",
+        "Их успехи доказывают, что труд, дисциплина, терпение и упорство помогают достигать больших целей.",
+        "Бокс является одним из символов спортивных достижений Казахстана и вдохновляет молодое поколение заниматься спортом."
+      ]
+    },
+    {
+      "name": "Заключение",
+      "hint": "спасибо за внимание",
+      "title": "Заключение",
+      "items": [
+        "Казахстан — страна талантливых, сильных и целеустремлённых спортсменов.",
+        "Дзюдо, MMA и бокс являются важной частью спортивной истории нашей страны. Победы наших спортсменов прославляют Казахстан во всём мире и вдохновляют молодёжь идти к своим мечтам.",
+        "Я горжусь нашими спортсменами и верю, что впереди Казахстан ждёт ещё больше великих побед!",
+        "Спасибо за внимание!"
+      ]
+    }
+  ];
+  var SPLIT = 5; /* слайды 1–5 в синей галактике, 6–9 в красной */
+  var N = SLIDES.length;
+
+  var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var $ = function (id) { return document.getElementById(id); };
+  var glCanvas = $('gl'), fx = $('fx'), flash = $('flash'), startEl = $('start'), goBtn = $('go');
+  var caption = $('caption'), tip = $('tip'), snd = $('snd');
+  var scrim = $('scrim'), win = $('win'), winTitle = $('win-title'), winClose = $('win-close');
+
+  function showFail(msg) {
+    caption.textContent = msg;
+    goBtn.hidden = true;
+  }
+  if (typeof THREE === 'undefined') { showFail('Не удалось загрузить 3D. Обнови страницу.'); return; }
+
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (err) {
+    showFail('Этому устройству не хватает WebGL.');
+    return;
+  }
+
+  var rnd = Math.random;
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) / 2; }
+
+  /* ---------- сцена ---------- */
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x01020a);
+  var FOV = 55, FOV_TAN = Math.tan(FOV * Math.PI / 360);
+  var camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 800);
+  var galaxy = new THREE.Group();
+  galaxy.quaternion.setFromEuler(new THREE.Euler(0.95, 0, 0.22));
+  scene.add(galaxy);
+
+  var uTime = { value: 0 }, uScale = { value: 800 }, uPx = { value: 1 };
+
+  var VS = [
+    'attribute float aSize; attribute float aPhase; attribute vec3 aColor;',
+    'uniform float uTime; uniform float uScale; uniform float uPx; uniform float uOrbit;',
+    'varying vec3 vColor; varying float vTw;',
+    'void main(){',
+    '  vec3 p = position;',
+    '  float r = length(p.xz);',
+    '  float ang = uOrbit * uTime * 2.2 / pow(max(r, 0.6), 1.35);',
+    '  float c = cos(ang), s = sin(ang);',
+    '  p.xz = mat2(c, -s, s, c) * p.xz;',
+    '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    '  float size = aSize * uScale / -mv.z;',
+    '  gl_PointSize = max(size * 4.0, 2.6 * uPx);',
+    '  vColor = aColor;',
+    '  vTw = 0.72 + 0.28 * sin(uTime * 1.6 + aPhase * 6.2831);',
+    '}'
+  ].join('\n');
+
+  var FS = [
+    'varying vec3 vColor; varying float vTw; uniform float uAlpha;',
+    'void main(){',
+    '  vec2 uv = gl_PointCoord - 0.5;',
+    '  float d = length(uv) * 2.0;',
+    '  if (d > 1.0) discard;',
+    '  float core = exp(-d * d * 34.0);',
+    '  float halo = exp(-d * d * 6.5) * 0.3;',
+    '  float a = (core + halo) * (1.0 - smoothstep(0.72, 1.0, d)) * vTw * uAlpha;',
+    '  gl_FragColor = vec4(vColor, a);',
+    '}'
+  ].join('\n');
+
+  function pointMaterial(alpha, orbit) {
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: uTime, uScale: uScale, uPx: uPx, uOrbit: { value: orbit || 0 }, uAlpha: { value: alpha } },
+      vertexShader: VS, fragmentShader: FS,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+  }
+
+  function makePoints(pos, col, size, phase, material) {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('aSize', new THREE.Float32BufferAttribute(size, 1));
+    g.setAttribute('aPhase', new THREE.Float32BufferAttribute(phase, 1));
+    var pts = new THREE.Points(g, material);
+    pts.frustumCulled = false;
+    return pts;
+  }
+
+  /* ---------- галактика ---------- */
+  var small = Math.min(window.innerWidth, window.innerHeight) < 700 || (navigator.hardwareConcurrency || 4) <= 4;
+  var COUNT = small ? 38000 : 80000;
+  var R = 16, ARMS = 4, HOLE = 1.2;
+
+  var sub = [new THREE.Group(), new THREE.Group()];
+  galaxy.add(sub[0]); galaxy.add(sub[1]);
+  sub[1].visible = false;
+
+  /* 0 — синяя спираль с четырьмя рукавами, 1 — красная с перемычкой и двумя рукавами */
+  function buildGalaxy(g) {
+    var red = g === 1, arms = red ? 2 : ARMS;
+    var pos = new Float32Array(COUNT * 3), col = new Float32Array(COUNT * 3);
+    var size = new Float32Array(COUNT), phase = new Float32Array(COUNT);
+    var cIn = new THREE.Color(0xffd2a1), cMid = new THREE.Color(red ? 0xff8f85 : 0xa9c6ff), cOut = new THREE.Color(red ? 0xe0182f : 0x3f6dff);
+    var white = new THREE.Color(0xffffff), c = new THREE.Color();
+    var bulgeN = Math.floor(COUNT * 0.17);
+
+    for (var i = 0; i < COUNT; i++) {
+      var x, y, z, r;
+      if (i < bulgeN) {
+        r = 1.7 + Math.pow(rnd(), 2.0) * 5.2;
+        var th = rnd() * Math.PI * 2;
+        x = Math.cos(th) * r + gauss() * 0.5;
+        z = Math.sin(th) * r + gauss() * 0.5;
+        y = gauss() * 0.9 * Math.max(0.15, 1 - r / 7.5);
+      } else if (red && i < bulgeN + COUNT * 0.2) {
+        /* перемычка через центр */
+        x = (rnd() < 0.5 ? -1 : 1) * (1.8 + rnd() * 5.2);
+        z = gauss() * 1.5;
+        y = gauss() * 0.5;
+      } else {
+        r = 1.8 + Math.pow(rnd(), red ? 1.1 : 1.45) * (R - 1.8);
+        var branch = (i % arms) / arms * Math.PI * 2;
+        var spinA = red ? (r - 7) * 0.55 : r * 0.36;
+        if (red) r = Math.max(r, 6.5);
+        var spread = 0.2 + r * 0.055;
+        var ox = Math.pow(rnd(), 2.4) * (rnd() < 0.5 ? 1 : -1) * spread * 2.4;
+        var oz = Math.pow(rnd(), 2.4) * (rnd() < 0.5 ? 1 : -1) * spread * 2.4;
+        x = Math.cos(branch + spinA) * r + ox;
+        z = Math.sin(branch + spinA) * r + oz;
+        y = Math.pow(rnd(), 3) * (rnd() < 0.5 ? 1 : -1) * (0.9 - 0.45 * r / R);
+      }
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+
+      var rr = Math.sqrt(x * x + z * z), t = clamp(rr / R, 0, 1);
+      if (t < 0.32) c.copy(cIn).lerp(cMid, t / 0.32);
+      else c.copy(cMid).lerp(cOut, (t - 0.32) / 0.68);
+      var b = 0.42 + rnd() * 0.58;
+      if (rnd() < 0.08) { c.lerp(white, 0.65); b = 1; }
+      col[i * 3] = c.r * b; col[i * 3 + 1] = c.g * b; col[i * 3 + 2] = c.b * b;
+
+      size[i] = 0.08 + Math.pow(rnd(), 3) * 0.16 + (rnd() < 0.025 ? 0.12 : 0);
+      phase[i] = rnd();
+    }
+    sub[g].add(makePoints(pos, col, size, phase, pointMaterial(0.82, 0)));
+  }
+  buildGalaxy(0); buildGalaxy(1);
+
+  /* кольцо, по которому плывут синие шары */
+  var RING_R = 11;
+  function buildRing(g) {
+    var n = small ? 900 : 1700;
+    var pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var a = rnd() * Math.PI * 2, r = RING_R + gauss() * 0.16;
+      pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = gauss() * 0.06; pos[i * 3 + 2] = Math.sin(a) * r;
+      col[i * 3] = g ? 1.0 : 0.35; col[i * 3 + 1] = g ? 0.3 : 0.58; col[i * 3 + 2] = g ? 0.36 : 1.0;
+      size[i] = 0.05 + rnd() * 0.05; phase[i] = rnd();
+    }
+    sub[g].add(makePoints(pos, col, size, phase, pointMaterial(0.5, 0)));
+  }
+  buildRing(0); buildRing(1);
+
+  /* ---------- чёрная дыра ---------- */
+  var hole = new THREE.Mesh(new THREE.SphereGeometry(HOLE, 48, 32), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  galaxy.add(hole);
+
+  function glowTexture(stops, size) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = size || 256;
+    var cx = cv.getContext('2d'), h = cv.width / 2;
+    var g = cx.createRadialGradient(h, h, 0, h, h, h);
+    stops.forEach(function (s) { g.addColorStop(s[0], s[1]); });
+    cx.fillStyle = g; cx.fillRect(0, 0, cv.width, cv.height);
+    var tex = new THREE.CanvasTexture(cv);
+    return tex;
+  }
+  function glowSprite(tex, scale, opacity) {
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: opacity == null ? 1 : opacity
+    }));
+    sp.scale.set(scale, scale, 1);
+    return sp;
+  }
+
+  /* фотонное кольцо вокруг чёрного круга: полуширина текстуры 3 единицы, радиус дыры 1.2 = 0.4 */
+  var ringTex = glowTexture([
+    [0.00, 'rgba(0,0,0,0)'], [0.37, 'rgba(255,200,140,0)'], [0.405, 'rgba(255,244,226,0.95)'],
+    [0.43, 'rgba(255,190,110,0.75)'], [0.5, 'rgba(255,125,60,0.26)'], [0.7, 'rgba(120,100,255,0.08)'], [1.00, 'rgba(0,0,0,0)']
+  ], 512);
+  galaxy.add(glowSprite(ringTex, 6, 1));
+
+  var coreTex = glowTexture([
+    [0.00, 'rgba(255,205,150,0.6)'], [0.12, 'rgba(255,170,100,0.28)'], [0.45, 'rgba(110,120,255,0.07)'], [1.00, 'rgba(0,0,0,0)']
+  ], 256);
+  galaxy.add(glowSprite(coreTex, 17, 1));
+
+  /* аккреционный диск, горячие частицы бегут быстрее у края дыры */
+  (function buildDisk() {
+    var n = small ? 5000 : 9000;
+    var pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n);
+    var hot = new THREE.Color(0xfff1dc), warm = new THREE.Color(0xff9a4a), cool = new THREE.Color(0xff5a2a), c = new THREE.Color();
+    for (var i = 0; i < n; i++) {
+      var a = rnd() * Math.PI * 2, r = HOLE + 0.28 + Math.pow(rnd(), 1.7) * 2.1, t = (r - HOLE) / 2.4;
+      pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = gauss() * 0.035 * r; pos[i * 3 + 2] = Math.sin(a) * r;
+      if (t < 0.4) c.copy(hot).lerp(warm, t / 0.4); else c.copy(warm).lerp(cool, (t - 0.4) / 0.6);
+      var b = 0.55 + rnd() * 0.45;
+      col[i * 3] = c.r * b; col[i * 3 + 1] = c.g * b; col[i * 3 + 2] = c.b * b;
+      size[i] = 0.045 + rnd() * 0.07; phase[i] = rnd();
+    }
+    galaxy.add(makePoints(pos, col, size, phase, pointMaterial(0.9, 1)));
+  })();
+
+  /* ---------- фоновые звёзды ---------- */
+  (function buildBackdrop() {
+    var n = 3200;
+    var pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u), d = 170 + rnd() * 120;
+      pos[i * 3] = Math.cos(a) * s * d; pos[i * 3 + 1] = u * d; pos[i * 3 + 2] = Math.sin(a) * s * d;
+      var k = 0.5 + rnd() * 0.5, bl = rnd();
+      col[i * 3] = k * (0.75 + 0.25 * (1 - bl)); col[i * 3 + 1] = k * 0.85; col[i * 3 + 2] = k;
+      size[i] = 0.35 + rnd() * 0.9; phase[i] = rnd();
+    }
+    scene.add(makePoints(pos, col, size, phase, pointMaterial(0.7, 0)));
+  })();
+
+  /* ---------- синие шары на кольце ---------- */
+  var orbVS = [
+    'varying vec3 vN; varying vec3 vV;',
+    'void main(){',
+    '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+    '  vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);',
+    '  gl_Position = projectionMatrix * mv;',
+    '}'
+  ].join('\n');
+  var orbFS = [
+    'uniform vec3 uDeep; uniform vec3 uLight; uniform float uHot;',
+    'varying vec3 vN; varying vec3 vV;',
+    'void main(){',
+    '  vec3 n = normalize(vN);',
+    '  float f = pow(1.0 - max(dot(n, normalize(vV)), 0.0), 2.2);',
+    '  vec3 col = mix(uDeep, uLight, f);',
+    '  float spec = pow(max(dot(n, normalize(vec3(-0.4, 0.6, 0.7))), 0.0), 22.0);',
+    '  col += vec3(0.7, 0.86, 1.0) * spec * 0.75;',
+    '  col += uLight * f * 0.5 * uHot + vec3(0.05, 0.1, 0.2) * uHot;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+  var orbMatBase = new THREE.ShaderMaterial({
+    uniforms: { uDeep: { value: new THREE.Color(0.04, 0.2, 0.68) }, uLight: { value: new THREE.Color(0.38, 0.74, 1.0) }, uHot: { value: 0 } },
+    vertexShader: orbVS, fragmentShader: orbFS
+  });
+  var orbGeo = new THREE.SphereGeometry(0.62, 40, 28);
+  var hitGeo = new THREE.SphereGeometry(1.35, 12, 8);
+  var orbGlowTex = glowTexture([
+    [0.00, 'rgba(90,160,255,0.85)'], [0.22, 'rgba(61,139,255,0.42)'], [0.55, 'rgba(40,90,255,0.1)'], [1.00, 'rgba(0,0,0,0)']
+  ], 256);
+  var orbs = [], hitMeshes = [];
+  var redMat = orbMatBase.clone();
+  redMat.uniforms.uDeep = { value: new THREE.Color(0.62, 0.03, 0.09) };
+  redMat.uniforms.uLight = { value: new THREE.Color(1.0, 0.48, 0.44) };
+  var redGlowTex = glowTexture([
+    [0.00, 'rgba(255,90,100,0.85)'], [0.22, 'rgba(255,50,70,0.42)'], [0.55, 'rgba(200,20,50,0.1)'], [1.00, 'rgba(0,0,0,0)']
+  ], 256);
+  var cur = 0;
+
+  for (var k = 0; k < N; k++) {
+    var g = k < SPLIT ? 0 : 1;
+    var inG = g ? k - SPLIT : k, total = g ? N - SPLIT : SPLIT;
+    var heartMesh = new THREE.Mesh(orbGeo, (g ? redMat : orbMatBase).clone());
+    heartMesh.userData = {
+      id: k + 1,
+      radius: RING_R - 0.3 + rnd() * 0.6,
+      angle: inG * (Math.PI * 2 / total) + 0.45,
+      g: g,
+      ySpeed: 0.006 + rnd() * 0.012,
+      yOffset: (rnd() - 0.5) * 1.2,
+      phase: rnd() * 6.28,
+      s: 1
+    };
+    heartMesh.position.x = Math.cos(heartMesh.userData.angle) * heartMesh.userData.radius;
+    heartMesh.position.z = Math.sin(heartMesh.userData.angle) * heartMesh.userData.radius;
+    heartMesh.position.y = heartMesh.userData.yOffset;
+
+    var glow = glowSprite(g ? redGlowTex : orbGlowTex, 5, 1);
+    heartMesh.add(glow);
+    heartMesh.userData.glow = glow;
+
+    var hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+    hit.userData.orb = heartMesh;
+    heartMesh.add(hit);
+    hitMeshes.push(hit);
+
+    sub[g].add(heartMesh);
+    orbs.push(heartMesh);
+  }
+
+  /* подписи над сферами */
+  var labelsEl = $('labels'), titleEl = $('title');
+  var labels = SLIDES.map(function (d, i) {
+    var el = document.createElement('button');
+    el.type = 'button'; el.className = 'label';
+    el.style.display = i < SPLIT ? '' : 'none';
+    var b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = d.name; sp.textContent = d.hint;
+    el.appendChild(b); el.appendChild(sp);
+    el.addEventListener('click', function () { if (enabled) { velX = velY = 0; openWin(i + 1); } });
+    el.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') hovered = orbs[i]; });
+    el.addEventListener('pointerleave', function () { hovered = null; });
+    el.addEventListener('wheel', function (e) { e.preventDefault(); zoomT = clamp(zoomT * Math.exp(e.deltaY * 0.0012), ZMIN, ZMAX); }, { passive: false });
+    labelsEl.appendChild(el);
+    return el;
+  });
+  var v3 = new THREE.Vector3();
+  function placeLabels() {
+    if (labelsEl.hidden) return;
+    var w = window.innerWidth, h = window.innerHeight, placed = [];
+    var top = titleEl.offsetTop + titleEl.offsetHeight + 8;
+    camera.updateMatrixWorld(); scene.updateMatrixWorld();
+    var list = orbs.filter(function (o) { return o.userData.g === cur; }).map(function (o) {
+      var i = o.userData.id - 1;
+      o.getWorldPosition(v3).project(camera);
+      var el = labels[i];
+      return { el: el, x: (v3.x + 1) / 2 * w, y: (1 - v3.y) / 2 * h, z: v3.z, w: el.offsetWidth, h: el.offsetHeight, hot: hovered === o };
+    }).sort(function (a, b) { return a.y - b.y; });
+    list.forEach(function (p) {
+      var off = p.z > 1 || p.x < -20 || p.x > w + 20 || p.y < -20 || p.y > h + 20;
+      p.el.style.visibility = off ? 'hidden' : 'visible';
+      if (off) return;
+      var x = clamp(p.x - p.w / 2, 6, w - p.w - 6);
+      var y = clamp(p.y - p.h - 22, top, h - p.h - 80);
+      /* не даём подписям налезать друг на друга */
+      for (var n = 0; n < placed.length; n++) {
+        var q = placed[n];
+        if (x < q.x + q.w + 3 && x + p.w + 3 > q.x && y < q.y + q.h + 3 && y + p.h + 3 > q.y) { y = q.y + q.h + 4; n = -1; }
+      }
+      placed.push({ x: x, y: y, w: p.w, h: p.h });
+      p.el.classList.toggle('hot', p.hot);
+      p.el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    });
+  }
+
+  /* переход между галактиками */
+  var navBtn = $('nav'), veil = $('veil'), switching = false;
+  function setGalaxy(g) {
+    cur = g;
+    sub[0].visible = g === 0; sub[1].visible = g === 1;
+    document.body.classList.toggle('red', g === 1);
+    navBtn.innerHTML = g ? '&larr; Назад' : 'Далее &rarr;';
+    labels.forEach(function (el, i) { el.style.display = orbs[i].userData.g === g ? '' : 'none'; });
+    hovered = null; velX = velY = 0;
+  }
+  navBtn.addEventListener('click', function () {
+    if (switching) return;
+    var next = cur ? 0 : 1;
+    whoosh(true);
+    if (reduce) { setGalaxy(next); return; }
+    switching = true;
+    veil.classList.toggle('blue', next === 0);
+    veil.classList.add('on');
+    setTimeout(function () {
+      setGalaxy(next); zoom = 1.9; zoomT = 1;
+      veil.classList.remove('on'); switching = false;
+    }, 380);
+  });
+
+  /* ---------- размер и камера ---------- */
+  var baseDist = 30, zoom = 1, zoomT = 1, ZMIN = 0.22, ZMAX = 1.7;
+  var intro = { on: false, t0: 0, instant: false };
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    uPx.value = renderer.getPixelRatio();
+    uScale.value = renderer.domElement.height / (2 * FOV_TAN);
+    baseDist = Math.max(30, 14 / (FOV_TAN * Math.min(w / h, 1.2)));
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- управление: вращение на 360° ---------- */
+  var enabled = false, modalOpen = false, dragging = false;
+  var velX = 0, velY = 0;
+  var pts = new Map(), down = null, pinch0 = 1, zoom0 = 1;
+  var qa = new THREE.Quaternion(), axY = new THREE.Vector3(0, 1, 0), axX = new THREE.Vector3(1, 0, 0);
+  var ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  var hovered = null;
+
+  function spin(dx, dy) {
+    rotAcc += Math.abs(dx) + Math.abs(dy);
+    qa.setFromAxisAngle(axY, dx); galaxy.quaternion.premultiply(qa);
+    qa.setFromAxisAngle(axX, dy); galaxy.quaternion.premultiply(qa);
+  }
+  function pick(cx, cy) {
+    ndc.set(cx / window.innerWidth * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    var hits = ray.intersectObjects(hitMeshes, false);
+    for (var i = 0; i < hits.length; i++) if (hits[i].object.userData.orb.userData.g === cur) return hits[i].object.userData.orb;
+    return null;
+  }
+  function setHover(orb, cx, cy) {
+    var prev = hovered;
+    hovered = orb;
+    if (orb && orb !== prev) orbVoice(orb.userData.id, false);
+    glCanvas.classList.toggle('hot', !!orb);
+  }
+  function pinchDist() {
+    var a = Array.from(pts.values());
+    return Math.max(1, Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y));
+  }
+
+  glCanvas.addEventListener('pointerdown', function (e) {
+    if (!enabled || modalOpen) return;
+    try { glCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 };
+      dragging = true; velX = velY = 0;
+      glCanvas.classList.add('grabbing');
+      if (e.pointerType !== 'mouse') setHover(null);
+    } else if (pts.size === 2) {
+      down = null; dragging = false;
+      pinch0 = pinchDist(); zoom0 = zoomT;
+    }
+  });
+
+  glCanvas.addEventListener('pointermove', function (e) {
+    if (!enabled || modalOpen) return;
+    var p = pts.get(e.pointerId);
+    if (!p) {
+      if (e.pointerType === 'mouse') setHover(pick(e.clientX, e.clientY), e.clientX, e.clientY);
+      return;
+    }
+    var dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2) {
+      zoomT = clamp(zoom0 * pinch0 / pinchDist(), ZMIN, ZMAX);
+    } else if (down) {
+      down.moved += Math.abs(dx) + Math.abs(dy);
+      var ax = dx * 0.0055, ay = dy * 0.0055;
+      spin(ax, ay);
+      velX += (ax - velX) * 0.5; velY += (ay - velY) * 0.5;
+      if (e.pointerType === 'mouse') setHover(null);
+    }
+  });
+
+  function endPointer(e) {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size === 0) {
+      dragging = false;
+      glCanvas.classList.remove('grabbing');
+      if (down && e.type === 'pointerup' && down.moved < 7 && performance.now() - down.t < 600) {
+        var orb = pick(e.clientX, e.clientY);
+        if (orb) { velX = velY = 0; openWin(orb.userData.id); }
+      }
+      down = null;
+    } else if (pts.size === 1) {
+      var rest = Array.from(pts.values())[0];
+      down = { x: rest.x, y: rest.y, t: 0, moved: 99 };
+      dragging = true; velX = velY = 0;
+    }
+  }
+  glCanvas.addEventListener('pointerup', endPointer);
+  glCanvas.addEventListener('pointercancel', endPointer);
+  glCanvas.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && !dragging) setHover(null); });
+
+  glCanvas.addEventListener('wheel', function (e) {
+    if (!enabled || modalOpen) return;
+    e.preventDefault();
+    zoomT = clamp(zoomT * Math.exp(e.deltaY * 0.0012), ZMIN, ZMAX);
+  }, { passive: false });
+
+  window.addEventListener('keydown', function (e) {
+    if (modalOpen) {
+      if (e.key === 'Escape') closeWin();
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'Tab') {
+        e.preventDefault();
+        var f = [winClose, $('prev'), $('next')];
+        f[(f.indexOf(document.activeElement) + (e.shiftKey ? 2 : 1)) % 3].focus();
+      }
+      return;
+    }
+    if (!enabled) return;
+    var step = 0.08;
+    if (e.key === 'ArrowLeft') { spin(-step, 0); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { spin(step, 0); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { spin(0, -step); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { spin(0, step); e.preventDefault(); }
+    else if (e.key === '+' || e.key === '=') zoomT = clamp(zoomT * 0.88, ZMIN, ZMAX);
+    else if (e.key === '-') zoomT = clamp(zoomT / 0.88, ZMIN, ZMAX);
+  });
+
+  /* ---------- звук: всё синтезируется на лету, файлов нет ---------- */
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ac = null, master = null, reverb = null, noiseBuf = null;
+  var muted = false, ambient = false, rotAcc = 0, sparkleTimer = 0;
+  var droneLP = null, subGain = null, windGain = null, windBP = null;
+  var PENT = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+
+  function initAudio() {
+    if (ac || !AC) return;
+    try { ac = new AC(); } catch (err) { ac = null; return; }
+    var comp = ac.createDynamicsCompressor();
+    master = ac.createGain(); master.gain.value = 0.85;
+    master.connect(comp); comp.connect(ac.destination);
+
+    /* простое эхо-пространство: два запаздывания с затуханием */
+    reverb = ac.createGain();
+    var d1 = ac.createDelay(1), d2 = ac.createDelay(1), fb = ac.createGain(), lpf = ac.createBiquadFilter(), wet = ac.createGain();
+    d1.delayTime.value = 0.29; d2.delayTime.value = 0.47;
+    fb.gain.value = 0.36; lpf.type = 'lowpass'; lpf.frequency.value = 2600; wet.gain.value = 0.7;
+    reverb.connect(d1); reverb.connect(d2); d1.connect(lpf); d2.connect(lpf);
+    lpf.connect(fb); fb.connect(d1); fb.connect(d2); lpf.connect(wet); wet.connect(master);
+
+    var len = ac.sampleRate * 2;
+    noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
+    var data = noiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
+
+  function out(node, send) {
+    node.connect(master);
+    if (send) { var s = ac.createGain(); s.gain.value = send; node.connect(s); s.connect(reverb); }
+  }
+
+  /* o: f, to, d (длина), v (громкость), a (атака), at (задержка), type, send */
+  function tone(o) {
+    if (!ac) return;
+    var t = ac.currentTime + (o.at || 0);
+    var osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(o.f, t);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + o.d);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(o.v, t + (o.a || 0.01));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + o.d);
+    osc.connect(g); out(g, o.send);
+    osc.start(t); osc.stop(t + o.d + 0.05);
+  }
+
+  /* стеклянный колокольчик: частотная модуляция */
+  function bell(f, at, vol, dur, send, ratio) {
+    if (!ac) return;
+    var t = ac.currentTime + at;
+    var c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+    c.type = 'sine'; c.frequency.value = f;
+    m.type = 'sine'; m.frequency.value = f * (ratio || 3.5);
+    mg.gain.setValueAtTime(f * 1.8, t);
+    mg.gain.exponentialRampToValueAtTime(f * 0.05, t + dur * 0.6);
+    m.connect(mg); mg.connect(c.frequency);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    c.connect(g); out(g, send);
+    c.start(t); m.start(t); c.stop(t + dur + 0.05); m.stop(t + dur + 0.05);
+  }
+
+  /* щипок: пила через закрывающийся фильтр */
+  function pluck(f, at, vol, dur) {
+    if (!ac) return;
+    var t = ac.currentTime + at;
+    var o = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.value = f;
+    lp.type = 'lowpass'; lp.Q.value = 4;
+    lp.frequency.setValueAtTime(4200, t); lp.frequency.exponentialRampToValueAtTime(380, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp); lp.connect(g); out(g, 0.5);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+
+  /* воздушный пэд: две расстроенные волны и вибрато */
+  function pad(f, at, vol, dur) {
+    if (!ac) return;
+    var t = ac.currentTime + at;
+    var g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+    lfo.frequency.value = 5.5; lg.gain.value = f * 0.006;
+    lfo.connect(lg);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.3, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    [f, f * 1.004].forEach(function (ff) {
+      var o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = ff;
+      lg.connect(o.frequency); o.connect(g); o.start(t); o.stop(t + dur + 0.05);
+    });
+    lfo.start(t); lfo.stop(t + dur + 0.05);
+    out(g, 0.6);
+  }
+
+  function noiseBurst(at, dur, f0, f1, vol, send, q) {
+    if (!ac) return;
+    var t = ac.currentTime + at;
+    var n = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+    n.buffer = noiseBuf; n.loop = true;
+    bp.type = 'bandpass'; bp.Q.value = q || 1.2;
+    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g); out(g, send);
+    n.start(t); n.stop(t + dur + 0.05);
+  }
+
+  /* у каждой синей сферы свой голос */
+  function orbVoice(id, strong) {
+    if (!ac || muted) return;
+    var v = strong ? 1 : 0.32, L = strong ? 1 : 0.5;
+    id = (id - 1) % 4 + 1;
+    if (id === 1) {
+      bell(392, 0, 0.16 * v, 2.6 * L, 0.6);
+      if (strong) { bell(587.33, 0.09, 0.1, 2.4, 0.6); bell(784, 0.18, 0.07, 2.2, 0.7); }
+    } else if (id === 2) {
+      pluck(523.25, 0, 0.14 * v, 0.9 * L + 0.1);
+      if (strong) { pluck(659.25, 0.1, 0.1, 0.8); pluck(1046.5, 0.2, 0.06, 0.9); }
+    } else if (id === 3) {
+      pad(659.25, 0, 0.1 * v, 1.9 * L + 0.4);
+      if (strong) pad(987.77, 0.12, 0.06, 2.2);
+    } else {
+      bell(220, 0, 0.2 * v, 3 * L, 0.5, 1.414);
+      tone({ f: 110, d: 2.4 * L + 0.3, v: 0.14 * v, a: 0.03, type: 'triangle', send: 0.4 });
+      if (strong) bell(330, 0.15, 0.08, 2.4, 0.6, 1.414);
+    }
+  }
+
+  function whoosh(up) {
+    if (!ac || muted) return;
+    if (up) noiseBurst(0, 0.38, 420, 2600, 0.09, 0.3, 0.9);
+    else { noiseBurst(0, 0.3, 2200, 360, 0.06, 0.2, 0.9); tone({ f: 330, to: 220, d: 0.35, v: 0.05, a: 0.01, send: 0.4 }); }
+  }
+
+  /* удар и мерцающий аккорд в момент вспышки */
+  function arrivalChime(at) {
+    if (!ac) return;
+    tone({ f: 92, to: 32, d: 2.4, v: 0.5, a: 0.02, at: at, type: 'sine' });
+    tone({ f: 46, d: 2.8, v: 0.25, a: 0.05, at: at, type: 'sine' });
+    noiseBurst(at, 1.6, 3200, 240, 0.12, 0.5, 0.7);
+    [261.63, 392, 523.25, 783.99, 1174.66].forEach(function (f, i) {
+      bell(f, at + 0.03 + i * 0.07, 0.07, 4.2, 0.7);
+    });
+  }
+
+  /* телепортация: свист, нарастающий свип и тысяча крошечных щелчков */
+  function warpSound() {
+    if (!ac) return;
+    noiseBurst(0, 1.85, 180, 6200, 0.3, 0.25, 1.1);
+    tone({ f: 70, to: 2600, d: 1.8, v: 0.09, a: 1.6, type: 'sine', send: 0.3 });
+    tone({ f: 52, to: 1500, d: 1.8, v: 0.03, a: 1.6, type: 'sawtooth', send: 0.2 });
+    for (var i = 0; i < 70; i++) {
+      tone({ f: 1200 + rnd() * 3800, d: 0.07, v: 0.022, a: 0.004, at: Math.pow(rnd(), 1.4) * 1.6, send: 0.3 });
+    }
+    arrivalChime(1.75);
+  }
+
+  /* фон: гул дыры, ветер от вращения и редкие далёкие звоны */
+  function startAmbient() {
+    if (!ac || ambient) return;
+    ambient = true;
+    var T = ac.currentTime;
+    var amb = ac.createGain();
+    amb.gain.setValueAtTime(0.0001, T); amb.gain.exponentialRampToValueAtTime(1, T + 5);
+    amb.connect(master);
+
+    droneLP = ac.createBiquadFilter(); droneLP.type = 'lowpass'; droneLP.frequency.value = 420; droneLP.Q.value = 2;
+    var dg = ac.createGain(); dg.gain.value = 0.11;
+    droneLP.connect(dg); dg.connect(amb);
+    var ds = ac.createGain(); ds.gain.value = 0.4; dg.connect(ds); ds.connect(reverb);
+    [[55, 'sine', 1], [82.6, 'triangle', 0.6], [110.4, 'sine', 0.5], [164.9, 'sine', 0.16]].forEach(function (p) {
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = p[1]; o.frequency.value = p[0]; g.gain.value = p[2];
+      o.connect(g); g.connect(droneLP); o.start();
+    });
+    var lfo = ac.createOscillator(), lg = ac.createGain();
+    lfo.frequency.value = 0.07; lg.gain.value = 220;
+    lfo.connect(lg); lg.connect(droneLP.frequency); lfo.start();
+
+    subGain = ac.createGain(); subGain.gain.value = 0.05;
+    var sub = ac.createOscillator(); sub.type = 'sine'; sub.frequency.value = 38;
+    var pl = ac.createOscillator(), pg = ac.createGain();
+    pl.frequency.value = 0.11; pg.gain.value = 0.025;
+    pl.connect(pg); pg.connect(subGain.gain);
+    sub.connect(subGain); subGain.connect(amb); sub.start(); pl.start();
+
+    var w = ac.createBufferSource();
+    w.buffer = noiseBuf; w.loop = true;
+    windBP = ac.createBiquadFilter(); windBP.type = 'bandpass'; windBP.frequency.value = 300; windBP.Q.value = 0.7;
+    windGain = ac.createGain(); windGain.gain.value = 0;
+    w.connect(windBP); windBP.connect(windGain); windGain.connect(amb);
+    var ws = ac.createGain(); ws.gain.value = 0.3; windGain.connect(ws); ws.connect(reverb);
+    w.start();
+
+    scheduleSparkle();
+  }
+
+  function scheduleSparkle() {
+    if (!ambient) return;
+    sparkleTimer = setTimeout(function () {
+      if (ac && !muted && !document.hidden) {
+        var f = PENT[(rnd() * PENT.length) | 0] * (rnd() < 0.3 ? 2 : 1);
+        tone({ f: f, d: 2.4, v: 0.018, a: 0.02, send: 0.8 });
+      }
+      scheduleSparkle();
+    }, 2200 + rnd() * 4200);
+  }
+
+  /* громкость ветра следует за скоростью вращения, гул растёт при приближении к дыре */
+  function audioTick(dt) {
+    if (!ac || !ambient) return;
+    var sp = Math.min(12, rotAcc / Math.max(dt, 0.001));
+    rotAcc = 0;
+    var t = ac.currentTime;
+    windGain.gain.setTargetAtTime(Math.min(0.2, sp * 0.045), t, 0.08);
+    windBP.frequency.setTargetAtTime(260 + sp * 320, t, 0.1);
+    var close = 1 - clamp((zoom - ZMIN) / (1 - ZMIN), 0, 1);
+    subGain.gain.setTargetAtTime(0.05 + 0.13 * close, t, 0.2);
+    droneLP.frequency.setTargetAtTime(380 + 260 * close, t, 0.3);
+  }
+
+  snd.addEventListener('click', function () {
+    muted = !muted;
+    snd.setAttribute('aria-pressed', String(muted));
+    snd.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
+    if (ac) {
+      if (!muted && ac.state === 'suspended') ac.resume();
+      master.gain.setTargetAtTime(muted ? 0 : 0.85, ac.currentTime, 0.05);
+    }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!ac) return;
+    if (document.hidden) ac.suspend(); else if (!muted) ac.resume();
+  });
+
+  /* ---------- окно сферы ---------- */
+  var lastFocus = null, closeTimer = 0;
+  var current = 1;
+  function showSlide(id) {
+    current = (id - 1 + N) % N + 1;
+    var d = SLIDES[current - 1], list = $('slide-list');
+    if (orbs[current - 1].userData.g !== cur) setGalaxy(orbs[current - 1].userData.g);
+    winTitle.textContent = d.name;
+    $('slide-title').textContent = d.title;
+    list.textContent = '';
+    d.items.forEach(function (t) {
+      var li = document.createElement('li');
+      if (t.indexOf('* ') === 0) li.textContent = t.slice(2); else { li.textContent = t; li.className = 'para'; }
+      list.appendChild(li);
+    });
+    $('count').textContent = current + ' / ' + N;
+    win.querySelector('.body').scrollTop = 0;
+  }
+  function step(d) { showSlide(current + d); orbVoice(current, true); }
+  $('prev').addEventListener('click', function () { step(-1); });
+  $('next').addEventListener('click', function () { step(1); });
+  function openWin(id) {
+    clearTimeout(closeTimer);
+    lastFocus = document.activeElement;
+    showSlide(id);
+    modalOpen = true;
+    setHover(null);
+    orbVoice(id, true);
+    whoosh(true);
+    scrim.hidden = false;
+    void scrim.offsetWidth;
+    scrim.classList.add('open');
+    winClose.focus();
+  }
+  function closeWin() {
+    if (!modalOpen) return;
+    modalOpen = false;
+    whoosh(false);
+    scrim.classList.remove('open');
+    closeTimer = setTimeout(function () { scrim.hidden = true; }, reduce ? 0 : 240);
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (err) {} }
+  }
+  winClose.addEventListener('click', closeWin);
+  scrim.addEventListener('pointerdown', function (e) { if (e.target === scrim) closeWin(); });
+
+  /* ---------- цикл отрисовки ---------- */
+  var clock = new THREE.Clock();
+  var INTRO_MS = 3.8;
+  function loop() {
+    requestAnimationFrame(loop);
+    var dt = Math.min(clock.getDelta(), 0.05), now = clock.elapsedTime;
+    uTime.value = now;
+
+    if (!dragging) {
+      if (Math.abs(velX) > 1e-5 || Math.abs(velY) > 1e-5) {
+        spin(velX * dt * 60, velY * dt * 60);
+        var damp = Math.pow(0.92, dt * 60);
+        velX *= damp; velY *= damp;
+      }
+      galaxy.rotateY(0.04 * dt);
+    }
+
+    var mul = 2.7;
+    if (intro.on) {
+      var kk = intro.instant ? 1 : clamp((now - intro.t0) / INTRO_MS, 0, 1);
+      mul = 2.7 - 1.7 * (1 - Math.pow(1 - kk, 3));
+    }
+    zoom += (zoomT - zoom) * Math.min(1, dt * 8);
+    audioTick(dt);
+    camera.position.set(0, 0, Math.max(5, baseDist * zoom * mul));
+
+    for (var i = 0; i < orbs.length; i++) {
+      var o = orbs[i], u = o.userData;
+      u.angle += dt * 0.02;
+      o.position.x = Math.cos(u.angle) * u.radius;
+      o.position.z = Math.sin(u.angle) * u.radius;
+      o.position.y = u.yOffset + Math.sin(now * u.ySpeed * 40 + u.phase) * 0.35;
+      var tgt = hovered === o ? 1.3 : 1;
+      u.s += (tgt - u.s) * Math.min(1, dt * 10);
+      o.scale.setScalar(u.s);
+      var hu = o.material.uniforms.uHot;
+      hu.value += ((hovered === o ? 1 : 0) - hu.value) * Math.min(1, dt * 10);
+      var gs = 5 + Math.sin(now * 1.6 + u.phase) * 0.45;
+      u.glow.scale.set(gs, gs, 1);
+    }
+    renderer.render(scene, camera);
+    placeLabels();
+  }
+  loop();
+
+  /* ---------- вход: кнопка превращается в тысячи белых кнопок ---------- */
+  function startIntro(instant) {
+    intro.on = true; intro.instant = !!instant; intro.t0 = clock.elapsedTime;
+    enabled = true;
+    snd.hidden = false;
+    navBtn.hidden = false;
+    labelsEl.hidden = false; void labelsEl.offsetWidth;
+    labelsEl.classList.add('show'); titleEl.classList.add('show');
+    startAmbient();
+  }
+
+  var entered = false;
+  function enter() {
+    if (entered) return;
+    entered = true;
+    initAudio();
+
+    if (reduce) {
+      arrivalChime(0.15);
+      startEl.hidden = true;
+      glCanvas.style.transition = 'opacity 0.4s ease';
+      glCanvas.style.opacity = '1';
+      startIntro(true);
+      return;
+    }
+
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var W = window.innerWidth, H = window.innerHeight;
+    fx.width = Math.round(W * dpr); fx.height = Math.round(H * dpr);
+    fx.style.display = 'block';
+    var ctx = fx.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#01020a'; ctx.fillRect(0, 0, W, H);
+
+    var br = goBtn.getBoundingClientRect();
+    var cx = br.left + br.width / 2, cy = br.top + br.height / 2, bR = br.width / 2;
+    startEl.style.visibility = 'hidden';
+
+    var dots = [], TOTAL = small ? 2600 : 4200, spawned = 0;
+    var maxD = Math.hypot(W, H) * 1.1;
+    var t0 = performance.now(), last = t0, revealed = false;
+
+    function frame(nowMs) {
+      var t = nowMs - t0, dt = Math.min(0.05, (nowMs - last) / 1000);
+      last = nowMs;
+
+      if (!revealed) {
+        ctx.fillStyle = 'rgba(1,2,10,0.2)';
+        ctx.fillRect(0, 0, W, H);
+
+        var want = Math.min(TOTAL, Math.floor(TOTAL * clamp(t / 450, 0, 1)));
+        while (spawned < want) {
+          dots.push({ a: rnd() * Math.PI * 2, d: rnd() * bR * 0.7, v: 60 + rnd() * 130, s: 1.2 + rnd() * 2.8, k: 2.0 + rnd() * 1.6 });
+          spawned++;
+        }
+
+        var bk = 1 - clamp(t / 700, 0, 1);
+        if (bk > 0) {
+          ctx.shadowColor = 'rgba(255,255,255,0.9)'; ctx.shadowBlur = 40;
+          ctx.fillStyle = '#fff';
+          ctx.beginPath(); ctx.arc(cx, cy, bR * bk, 0, 6.2832); ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+
+        ctx.fillStyle = '#fff';
+        for (var i = dots.length - 1; i >= 0; i--) {
+          var p = dots[i];
+          p.d += p.v * dt;
+          p.v *= Math.exp(dt * p.k);
+          if (p.d > maxD) { dots[i] = dots[dots.length - 1]; dots.pop(); continue; }
+          var rad = p.s * (1 + p.d / 520);
+          ctx.globalAlpha = 0.92;
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(p.a) * p.d, cy + Math.sin(p.a) * p.d, rad, 0, 6.2832);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        var ft = clamp((t - 1250) / 450, 0, 1);
+        flash.style.opacity = String(ft * ft);
+
+        if (t >= 1750) {
+          revealed = true;
+          fx.style.display = 'none';
+          startEl.hidden = true;
+          glCanvas.style.opacity = '1';
+          startIntro(false);
+        }
+      } else {
+        var fo = 1 - clamp((t - 1750) / 900, 0, 1);
+        flash.style.opacity = String(fo * fo);
+        if (fo <= 0) { flash.style.opacity = '0'; return; }
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(function (n) { t0 = last = n; warpSound(); frame(n); });
+  }
+  goBtn.addEventListener('click', enter);
+})();
+</script>
+</body>
+</html>
