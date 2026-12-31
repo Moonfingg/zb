@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<title>Спортивные достижения Казахстана</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600&family=Montserrat:wght@500;700;800;900&display=swap&subset=cyrillic">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.17/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@import "tailwindcss";
+
+@theme {
+  --font-head: "Montserrat", "Cinzel", "Segoe UI", sans-serif;
+  --font-body: "Inter", "Roboto", "Segoe UI", sans-serif;
+  --color-space: #000000;
+  --color-deep: #000000;
+  --color-gold: #f59e0b;
+  --color-kcyan: #00afca;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #000000;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: var(--font-body);
+  color: #fff;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  touch-action: none;
+  user-select: none;
+}
+
+.font-head {
+  font-family: var(--font-head);
+}
+
+/* ---------- glassmorphism ---------- */
+.glass {
+  background: rgba(6, 9, 16, 0.82);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.neon-cyan {
+  border: 1px solid rgba(0, 175, 202, 0.7);
+  box-shadow: 0 0 10px rgba(0, 175, 202, 0.15);
+}
+.gold-frame {
+  border: 1px solid rgba(245, 158, 11, 0.75);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.12);
+}
+.text-glow-gold {
+  color: #fbbf24;
+  text-shadow: 0 2px 4px #000, 0 0 8px rgba(245, 158, 11, 0.25);
+}
+.text-glow-cyan {
+  color: #5ee7ff;
+  text-shadow: 0 2px 4px #000, 0 0 6px rgba(0, 175, 202, 0.25);
+}
+.kicker {
+  font-family: var(--font-head);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+}
+
+/* ---------- overlay helpers ---------- */
+.slide-layer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.slide-layer .pe {
+  pointer-events: auto;
+}
+.split-line {
+  will-change: transform, opacity, filter;
+}
+
+/* aggressive MMA panel */
+.mma-panel {
+  background: linear-gradient(135deg, rgba(4, 24, 32, 0.9), rgba(8, 12, 18, 0.92) 55%, rgba(16, 22, 34, 0.9));
+  clip-path: polygon(0 0, calc(100% - 30px) 0, 100% 30px, 100% 100%, 30px 100%, 0 calc(100% - 30px));
+  border-left: 4px solid #00afca;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* HUD card with constellation grid */
+.hud-card {
+  position: relative;
+  background:
+    linear-gradient(rgba(0, 175, 202, 0.09) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(0, 175, 202, 0.09) 1px, transparent 1px) 0 0 / 28px 28px,
+    rgba(5, 8, 16, 0.86);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(0, 175, 202, 0.35);
+  animation: gridmove 8s linear infinite;
+}
+@keyframes gridmove {
+  to {
+    background-position: 28px 28px, 28px 28px, 0 0;
+  }
+}
+.hud-card::before,
+.hud-card::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #5ee7ff;
+  filter: drop-shadow(0 0 6px #00afca);
+}
+.hud-card::before {
+  top: -2px;
+  left: -2px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.hud-card::after {
+  bottom: -2px;
+  right: -2px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.btn {
+  font-family: var(--font-head);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  transition: transform 0.25s, box-shadow 0.25s, background 0.25s;
+  cursor: pointer;
+}
+.btn-gold {
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  color: #1a1203;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.3);
+}
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+.btn:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); opacity: 0.5; }
+  50% { transform: translateY(8px); opacity: 1; }
+}
+.bob {
+  animation: bob 1.8s ease-in-out infinite;
+}
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+.spin-slow {
+  animation: spin-slow 60s linear infinite;
+}
+
+/* ---------- premium panels ---------- */
+.glass,
+.hud-card,
+.mma-panel {
+  --accent: 245, 158, 11;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(var(--accent), 0.13), transparent 60%),
+    linear-gradient(165deg, rgba(22, 29, 46, 0.9), rgba(7, 10, 18, 0.93) 55%, rgba(3, 5, 10, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 24px;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(var(--accent), 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  clip-path: none;
+  animation: none;
+}
+.hud-card,
+.mma-panel,
+.neon-cyan {
+  --accent: 0, 175, 202;
+}
+/* a fine metallic highlight along the top edge */
+.glass,
+.hud-card,
+.mma-panel {
+  background-clip: padding-box;
+}
+.glass:not(button),
+.mma-panel {
+  position: relative;
+}
+.glass::before,
+.hud-card::before,
+.mma-panel::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 14%;
+  right: 14%;
+  width: auto;
+  height: 2px;
+  border: 0;
+  filter: none;
+  background: linear-gradient(90deg, transparent, rgba(var(--accent), 1), #fff 50%, rgba(var(--accent), 1), transparent);
+}
+.hud-card::after {
+  display: none;
+}
+.gold-frame {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+.kicker {
+  font-size: 0.66rem;
+}
+[data-slide] p {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes team-in {
+  from { opacity: 0; transform: perspective(900px) rotateY(-70deg) translateY(30px); }
+  to { opacity: 1; transform: perspective(900px) rotateY(0) translateY(0); }
+}
+.team-in { animation: team-in 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+.coin { display: inline-block; perspective: 500px; }
+.coin-spin { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; animation: coin 6s ease-in-out infinite; }
+.coin-layer, .coin-face { position: absolute; inset: 0; border-radius: 50%; }
+.coin-face { display: flex; align-items: center; justify-content: center; font-weight: 900; color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.6); border: 2px solid rgba(255,255,255,.45); backface-visibility: hidden; }
+@keyframes coin { 0%,100% { transform: rotateY(-35deg) rotateX(8deg); } 50% { transform: rotateY(35deg) rotateX(-8deg); } }
+</style>
+<style>:root{color-scheme:dark}html,body,#root{height:100%;margin:0;background:#000000;color:#fff}#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:sans-serif}</style>
+<div id="root"><div id="load">Загружаем презентацию…</div></div>
+<script type="importmap">{"imports":{"react":"https://cdn.jsdelivr.net/npm/react@19.2.6/+esm","react/jsx-runtime":"https://cdn.jsdelivr.net/npm/react@19.2.6/jsx-runtime/+esm","react-dom/client":"https://cdn.jsdelivr.net/npm/react-dom@19.2.6/client/+esm","react-dom":"https://cdn.jsdelivr.net/npm/react-dom@19.2.6/+esm","three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/","gsap":"https://cdn.jsdelivr.net/npm/gsap@3.15.1/index.js","gsap/SplitText":"https://cdn.jsdelivr.net/npm/gsap@3.15.1/SplitText.js","clsx":"https://cdn.jsdelivr.net/npm/clsx@2.1.1/+esm","tailwind-merge":"https://cdn.jsdelivr.net/npm/tailwind-merge@3.4.0/+esm"}}</script>
+<script type="module">import("./main.js").catch(e=>{document.getElementById("load").textContent="Не удалось загрузить: "+e.message});</script>
+</body>
+</html>
